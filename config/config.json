@@ -1,6 +1,6 @@
 {
     "DBF_DIR": "C:\\Alpha\\DBF",
-    "CHUNK_SIZE": 10000,
+    "CHUNK_SIZE": 200,
     "MYSQL": {
         "HOST": "walfortint.ddns.net",
         "PORT": 6603,
@@ -9,5 +9,7 @@
         "DATABASE": "z_IDN"
     },
     "MYSQL_URI": "mysql+pymysql://WConsultor:WC0n5u1t0r2025@walfortint.ddns.net:6603/z_IDN",
-    "ENTRIES": {}
+    "ENTRIES": {},
+    "FLUSH_EVERY_SECONDS": 6,
+    "BULK_STRATEGY": "UPSERT"
 }
