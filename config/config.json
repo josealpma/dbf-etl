@@ -1,6 +1,6 @@
 {
     "DBF_DIR": "C:\\Alpha\\DBF",
-    "CHUNK_SIZE": 200,
+    "CHUNK_SIZE": 5000,
     "MYSQL": {
         "HOST": "walfortint.ddns.net",
         "PORT": 6603,
@@ -10,6 +10,11 @@
     },
     "MYSQL_URI": "mysql+pymysql://WConsultor:WC0n5u1t0r2025@walfortint.ddns.net:6603/z_IDN",
     "ENTRIES": {},
-    "FLUSH_EVERY_SECONDS": 6,
-    "BULK_STRATEGY": "UPSERT"
+    "FLUSH_EVERY_SECONDS": 20,
+    "BULK_STRATEGY": "UPSERT",
+    "CSV_OUT_DIR": "csv_out",
+    "CSV_DELIMITER": ",",
+    "CSV_NULL": "\\N",
+    "CSV_INCLUDE_HEADER": true,
+    "DBF_ENCODING": "latin-1"
 }

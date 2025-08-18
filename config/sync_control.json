@@ -6,18 +6,18 @@
         "ultima_fecha": "2025-08-13 16:18:49"
     },
     "FACTURAC": {
-        "ultima_fecha": "2025-08-12 12:49:21"
+        "ultima_fecha": "2025-08-14 04:12:41"
     },
     "CREDITOS": {
-        "ultima_fecha": "2025-08-13 16:34:24"
+        "ultima_fecha": "2025-08-14 04:12:14"
     },
     "FACTURAD": {
-        "ultima_fecha": "2025-08-13 17:54:15"
+        "ultima_fecha": "2025-08-13 21:30:48"
     },
     "PRODUCTO": {
-        "ultima_fecha": "2025-08-13 16:05:49"
+        "ultima_fecha": "mysql+pymysql://WConsultor:WC0n5u1t0r2025@walfortint.ddns.net:6603/z_IDN"
     },
     "MOVS": {
-        "ultima_fecha": "2025-08-13 18:25:11"
+        "ultima_fecha": "2025-08-13 22:32:13"
     }
 }
