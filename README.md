@@ -23,8 +23,7 @@ Este proyecto facilita la sincronización de datos desde archivos DBF (procedent
 
 - Python 3.8+  
 - Paquetes (via `pip install -r requirements.txt`):  
-  - `pandas`, `dbfread`, `sqlalchemy`, `psutil`, `PyQt5` (opcional), etc.  
-- Servidor MySQL configurado y accesible.
+  - `pandas`, `dbfread`, `sqlalchemy`, `psutil`, `PyQt5`, `cryptography`, `pymysql`, etc.  
 
 ## Configuración
 
@@ -33,7 +32,7 @@ Este proyecto facilita la sincronización de datos desde archivos DBF (procedent
    {
      "DBF_DIR": "/ruta/a/archivos_dbf",
      "MYSQL_URI": "mysql+pymysql://user:pass@host:3306/bd",
-     "CHUNK_SIZE": 1000
+     "CHUNK_SIZE": 5000
    }
    ```
 2. **`config/schemas.json`**  
@@ -101,7 +100,7 @@ Este proyecto facilita la sincronización de datos desde archivos DBF (procedent
 
 ## Uso 
 
-Primero necesita iniciar un entorno virtual para ejecutar instalar dependencias de forma controlada. Para crear el entorno virtual va a necesitar ejecutar el siguiente comando:
+Primero necesita crear un entorno virtual para ejecutar instalar dependencias de forma controlada. Para crear el entorno virtual va a necesitar ejecutar el siguiente comando:
 
 ```bash
 python -m venv venv
