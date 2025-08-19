@@ -628,7 +628,7 @@ def ejecutar_etl_con_progreso(
             pass
 
         if bad_sample:
-            logging.warning("Se detectaron filas problemáticas (muestra máx %d):", BAD_SAMPLE_LIMIT)
+            logging.warning("Se detectaron filas problematicas (muestra máx %d):", BAD_SAMPLE_LIMIT)
             for i, b in enumerate(bad_sample, 1):
                 logging.warning("Fila mala %d: %s", i, b["error"])
 
