@@ -10,6 +10,7 @@ from typing import Callable, List, Tuple, Dict, Iterable
 from collections import OrderedDict
 from decimal import Decimal, InvalidOperation
 import random
+import unicodedata
 
 import psutil
 from dbfread import DBF, FieldParser
@@ -23,6 +24,17 @@ from sqlalchemy.sql.sqltypes import (
 from sqlalchemy import exc as sa_exc
 
 from etl.control import actualizar_fecha
+
+# --- Consola/Logs en UTF-8 para evitar 'charmap' ---
+try:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    if os.name == "nt":
+        os.system("chcp 65001 >NUL")
+except Exception:
+    pass
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -104,13 +116,26 @@ def _try_parse_date_str(s: str):
     return None
 
 
+# --- Limpieza de textos ---
+# Corrige U+0095 (bullet "fantasma" típico de cp1252 mal decodificado), remueve controles
+def _clean_text(s: str | None) -> str | None:
+    if s is None:
+        return None
+    s = str(s)
+    # Remapeos frecuentes
+    s = s.replace('\u0095', '•')  # bullet real
+    # Elimina controles (categoría Unicode 'C') excepto \n \r \t
+    s = ''.join(ch for ch in s if (unicodedata.category(ch)[0] != 'C') or ch in '\n\r\t')
+    return s.strip()
+
+
 class LenientFieldParser(FieldParser):
     """Parser tolerante; evita que datos sucios rompan el iterador."""
     def parseC(self, field, data):
         if data is None:
             return None
         s = data.decode(self.encoding, errors="ignore") if isinstance(data, (bytes, bytearray)) else str(data)
-        return s.strip()
+        return _clean_text(s)
 
     def parseN(self, field, data):
         s = data.decode(self.encoding, errors="ignore") if isinstance(data, (bytes, bytearray)) else str(data)
@@ -253,7 +278,7 @@ def coerce_row_types(row: dict, coltypes: Dict[str, object], hash_field: str) ->
         elif isinstance(typ, (String, Text, CHAR)):
             if v is None:
                 continue
-            out[name] = str(v).strip()
+            out[name] = _clean_text(str(v))
         else:
             pass
     return out
@@ -307,35 +332,23 @@ def upsert_rows_chunk(
     rows: List[dict],
     hash_field: str,
     hash_enabled: bool,
-    perf: Dict[str, object]  # parámetros de rendimiento
+    perf: Dict[str, object]
 ) -> int:
-    """
-    Upsert en micro-lotes adaptativos:
-      - parte el flush en sub-lotes (page_size)
-      - si un sub-lote tarda > slow_sec, reduce a la mitad
-      - si varios sub-lotes van rápidos (< fast_sec), aumenta gradualmente
-      - reintenta ante deadlock (1213) o lock wait timeout (1205) con backoff
-      - devuelve la cantidad ENVIADA (no rowcount del server)
-    """
     if not rows:
         return 0
 
     meta = MetaData()
     tbl = Table(table_name, meta, autoload_with=engine)
 
-    # columnas existentes en la tabla
     tbl_cols = {c.name for c in tbl.columns}
 
-    # poda de columnas y manejo de row_hash opcional
     pruned_rows = [{k: v for k, v in r.items() if k in tbl_cols} for r in rows]
     if not hash_enabled:
         for r in pruned_rows:
             r.pop(hash_field, None)
 
-    # detectar KEYS ausentes
     missing_keys = [k for k in key_cols if k not in tbl_cols]
 
-    # sentencia base
     stmt = None
     if not missing_keys:
         stmt = mysql_insert(tbl)
@@ -348,14 +361,13 @@ def upsert_rows_chunk(
             upd[hash_field] = stmt.inserted[hash_field]
         stmt = stmt.on_duplicate_key_update(**upd)
 
-    # parámetros adaptativos (con defaults conservadores)
     adaptive   = bool(perf.get("adaptive", True))
     page_size  = int(perf.get("init_page", 4000))
     min_page   = int(perf.get("min_page", 500))
     max_page   = int(perf.get("max_page", 20000))
     slow_sec   = float(perf.get("slow_sec", 6.0))
-    fast_sec   = float(perf.get("fast_sec", 1.2))    # si tarda menos que esto, podemos crecer
-    grow_step  = float(perf.get("grow_step", 1.35))  # factor de crecimiento suave
+    fast_sec   = float(perf.get("fast_sec", 1.2))
+    grow_step  = float(perf.get("grow_step", 1.35))
     retry_max  = int(perf.get("retry_max", 4))
 
     page_size = max(min_page, min(page_size, len(pruned_rows), max_page))
@@ -372,17 +384,14 @@ def upsert_rows_chunk(
             t0 = time.time()
             try:
                 with engine.begin() as conn:
-                    # transacción corta por sub-lote
                     if missing_keys:
                         conn.execute(tbl.insert(), page)
                     else:
                         conn.execute(stmt, page)
-                # éxito
                 elapsed = time.time() - t0
-                # auto-tuning: si fue rápido, acumulamos "racha buena"
                 if adaptive and elapsed < fast_sec and page_size < max_page:
                     good_streak += 1
-                    if good_streak >= 2:  # dos sublotes rápidos seguidos => crece
+                    if good_streak >= 2:
                         new_size = int(min(max_page, page_size * grow_step))
                         if new_size > page_size:
                             logging.info("Sub-lote %d filas en %.2fs (<%.2fs). ↑ page_size %d→%d",
@@ -393,13 +402,11 @@ def upsert_rows_chunk(
                     good_streak = 0
                 break
             except sa_exc.OperationalError as e:
-                # código MySQL (pymysql / mysqlclient)
                 code = None
                 try:
                     code = int(getattr(e.orig, "args", [None, None])[0])
                 except Exception:
                     pass
-                # Deadlock / Lock wait timeout => backoff + reducción
                 if code in (1213, 1205) and tries < retry_max:
                     tries += 1
                     if adaptive and page_size > min_page:
@@ -407,16 +414,12 @@ def upsert_rows_chunk(
                         logging.warning("Upsert retry %d (MySQL %s). ↓ page_size %d→%d",
                                         tries, code, page_size, new_size)
                         page_size = new_size
-                    # pequeño jitter para evitar reconvergencia de locks
                     time.sleep(0.15 + random.random() * 0.25)
-                    # recomputar ventana con nuevo page_size
                     j = min(i + page_size, len(pruned_rows))
                     page = pruned_rows[i:j]
                     continue
-                # otros errores -> propaga
                 raise
             finally:
-                # si fue muy lento, reduce para el siguiente sublote
                 elapsed = time.time() - t0
                 if adaptive and elapsed > slow_sec and page_size > min_page:
                     new_size = max(min_page, page_size // 2)
@@ -461,23 +464,15 @@ def ejecutar_etl_con_progreso(
     dbf_name: str,
     chunk_size: int,
     progress_callback: Callable[[int], None],
-    should_stop: Callable[[], bool] = lambda: False  # <- para cancelar desde UI si lo necesitas
+    should_stop: Callable[[], bool] = lambda: False
 ) -> str:
-    """
-    Optimiza solo del lado cliente (sin tocar variables del server):
-      - micro-lotes adaptativos
-      - reintentos con backoff ante 1213/1205
-      - transacciones cortas por sub-lote
-    Mantiene rows_processed / rows_upserted como los tienes.
-    """
     start_time = time.time()
     proc = psutil.Process()
     peak_mem_mb = round(proc.memory_info().rss / (1024**2), 2)
 
     cfg = cargar_config()
-    flush_every_seconds = float(cfg.get("FLUSH_EVERY_SECONDS", 2.0))  # flush por tiempo
+    flush_every_seconds = float(cfg.get("FLUSH_EVERY_SECONDS", 2.0))
 
-    # parámetros de rendimiento (opcionales en config.json)
     perf = {
         "adaptive": bool(cfg.get("UPSERT_ADAPTIVE", True)),
         "init_page": int(cfg.get("UPSERT_PAGE_INIT", 4000)),
@@ -501,15 +496,20 @@ def ejecutar_etl_con_progreso(
     rename_map  = build_rename_map(entry)
     target_cols = [c["TARGET"] for c in entry["TARGET"]["COLUMNS"]]
 
-    engine   = create_engine(cfg["MYSQL_URI"], pool_pre_ping=True, pool_recycle=3600,
-                             pool_size=8, max_overflow=16,
-                             connect_args={"charset": "utf8mb4"})
+    # Charset de conexión configurable (utf8mb4 recomendado)
+    mysql_charset = cfg.get("MYSQL_CHARSET", "utf8mb4")
+    engine = create_engine(
+        cfg["MYSQL_URI"],
+        pool_pre_ping=True, pool_recycle=3600,
+        pool_size=8, max_overflow=16,
+        connect_args={"charset": mysql_charset}
+    )
     coltypes = load_mysql_column_types(engine, table_name)
     has_hash_col = hash_field in coltypes
-    has_hash_enabled = has_hash_col and bool(hash_cols)  # activa lógica de hash solo si ambas condiciones se cumplen
+    has_hash_enabled = has_hash_col and bool(hash_cols)
 
     dbf_path     = os.path.join(cfg["DBF_DIR"], f"{dbf_name}.DBF")
-    dbf_encoding = cfg.get("DBF_ENCODING", "latin-1")
+    dbf_encoding = cfg.get("DBF_ENCODING", "cp1252")  # <--- default corregido
     total_rows, row_iter = stream_dbf_rows(dbf_path, dbf_encoding)
 
     processed = 0
@@ -539,12 +539,10 @@ def ejecutar_etl_con_progreso(
     def flush_chunk(buf: List[dict], reason: str) -> int:
         if not buf or should_stop():
             return 0
-        # hash habilitado => dedupe + filtro incremental
         if has_hash_enabled:
             deduped = dedupe_chunk_by_keys(buf, key_cols)
             to_upsert = filter_chunk_new_or_changed(engine, table_name, key_cols, hash_field, deduped)
         else:
-            # sin hashes => no dedupe para respetar 1:1 dentro del flujo
             to_upsert = buf
         if not to_upsert or should_stop():
             return 0
@@ -574,7 +572,6 @@ def ejecutar_etl_con_progreso(
                 processed += 1
                 tick_progress()
 
-                # Flush por tamaño/tiempo
                 now = time.time()
                 do_flush = (len(buffer) >= chunk_size) or (
                     flush_every_seconds > 0 and (now - last_flush) >= flush_every_seconds
@@ -595,7 +592,6 @@ def ejecutar_etl_con_progreso(
                         bad_sample.append({"error": str(ex), "row": "<unserializable>"})
                 continue
 
-        # Flush final si no se canceló
         if buffer and not should_stop():
             upserted_total += flush_chunk(buffer, "final")
             buffer.clear()
@@ -607,10 +603,8 @@ def ejecutar_etl_con_progreso(
         peak_mem_mb = max(peak_mem_mb, rss_mb)
         sync_time = datetime.now()
 
-        # cierra barra
         progress_callback(100 if not should_stop() else 0)
 
-        # Mantengo tus métricas tal cual
         log_sync_history(
             cfg["MYSQL_URI"], dbf_name, sync_time,
             rows_processed=processed,

@@ -1,14 +1,14 @@
 {
     "DBF_DIR": "C:\\Alpha\\DBF",
-    "CHUNK_SIZE": 5000,
+    "CHUNK_SIZE": 20000,
     "MYSQL": {
         "HOST": "localhost",
         "PORT": 3306,
         "USER": "root",
         "PASSWORD": "root",
-        "DATABASE": "database"
+        "DATABASE": "z_IDN"
     },
-    "MYSQL_URI": "mysql+pymysql://root:root@localhost:3306/database",
+    "MYSQL_URI": "mysql+pymysql://root:root@localhost:3306/z_IDN",
     "ENTRIES": {},
     "FLUSH_EVERY_SECONDS": 20,
     "BULK_STRATEGY": "UPSERT",
